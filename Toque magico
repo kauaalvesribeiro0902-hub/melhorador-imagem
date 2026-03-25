@@ -1,0 +1,65 @@
+from flask import Flask, render_template, request
+import cv2
+import numpy as np
+import os
+
+app = Flask(__name__)
+
+UPLOAD_FOLDER = "static"
+os.makedirs(UPLOAD_FOLDER, exist_ok=True)
+
+def enhance_image(path):
+    img = cv2.imread(path)
+
+    # Redução de ruído
+    img = cv2.fastNlMeansDenoisingColored(img, None, 10, 10, 7, 21)
+
+    # CLAHE (contraste)
+    lab = cv2.cvtColor(img, cv2.COLOR_BGR2LAB)
+    l, a, b = cv2.split(lab)
+
+    clahe = cv2.createCLAHE(clipLimit=2.0, tileGridSize=(8,8))
+    l = clahe.apply(l)
+
+    lab = cv2.merge((l, a, b))
+    img = cv2.cvtColor(lab, cv2.COLOR_LAB2BGR)
+
+    # Ajuste leve de cor
+    img = cv2.convertScaleAbs(img, alpha=1.1, beta=5)
+
+    # Nitidez
+    kernel = np.array([[0, -1, 0],
+                       [-1, 5, -1],
+                       [0, -1, 0]])
+
+    img = cv2.filter2D(img, -1, kernel)
+
+    # Salvar imagem melhorada
+    output_path = path.replace(".", "_melhorada.")
+    cv2.imwrite(output_path, img)
+
+    return output_path
+
+
+@app.route("/", methods=["GET", "POST"])
+def index():
+    original = None
+    improved = None
+
+    if request.method == "POST":
+        file = request.files["image"]
+
+        if file:
+            filepath = os.path.join(UPLOAD_FOLDER, file.filename)
+            file.save(filepath)
+
+            output = enhance_image(filepath)
+
+            original = filepath
+            improved = output
+
+    return render_template("index.html", original=original, improved=improved)
+
+
+if __name__ == "__main__":
+    app.run(debug=True)
